@@ -328,6 +328,9 @@ struct _BSS_DESC_T {
 	UINT_8 aucIEBuf[CFG_IE_BUFFER_SIZE];
 	UINT_8 ucJoinFailureCount;
 	OS_SYSTIME rJoinFailTime;
+#if CFG_SUPPORT_802_11K
+	UINT_8 aucRrmCap[5];
+#endif
 };
 
 #if CFG_SUPPORT_ROAMING_SKIP_ONE_AP
@@ -739,4 +742,5 @@ static inline bool is_valid_scan_chnl_cnt(UINT_8 num)
 
 BOOLEAN scnFsmIsScanning(IN P_ADAPTER_T prAdapter);
 
+const char *SSID2STR(const uint8_t *ssid, uint8_t ssid_len);
 #endif /* _SCAN_H */

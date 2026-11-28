@@ -108,7 +108,7 @@
 *                           P R I V A T E   D A T A
 ********************************************************************************
 */
-
+static UINT_32 u32RescheduleCnt = 0;
 /*******************************************************************************
 *                                 M A C R O S
 ********************************************************************************
@@ -180,6 +180,32 @@ halRxWaitResponse(IN P_ADAPTER_T prAdapter, IN UINT_8 ucPortIdx, OUT PUINT_8 puc
 	u4Time = (UINT_32) kalGetTimeTick();
 
 	do {
+		HAL_MCR_RD(prAdapter, MCR_WHISR, &u4Value);
+		if (!(u4Value & (WHISR_RX0_DONE_INT | WHISR_RX1_DONE_INT))) {
+			/* timeout exceeding check */
+			u4Current = (UINT_32) kalGetTimeTick();
+
+			if ((u4Current > u4Time) && ((u4Current - u4Time)
+				> RX_RESPONSE_TIMEOUT)) {
+
+				DBGLOG(RX, ERROR, "Timeout! %d - %d = %d\n",
+				u4Current, u4Time, (u4Current-u4Time));
+				return WLAN_STATUS_FAILURE;
+			} else if (u4Current < u4Time &&
+				((u4Current + (0xFFFFFFFF - u4Time))
+				> RX_RESPONSE_TIMEOUT)) {
+
+				DBGLOG(RX, ERROR, "Timeout! %d - %d = %d\n",
+					u4Current, u4Time,
+					(u4Current + (0xFFFFFFFF - u4Time)));
+				return WLAN_STATUS_FAILURE;
+			}
+			/* Response packet is not ready */
+			kalUdelay(50);
+
+			continue;
+		}
+
 		/* Read the packet length */
 		HAL_MCR_RD(prAdapter, MCR_WRPLR, &u4Value);
 
@@ -192,16 +218,8 @@ halRxWaitResponse(IN P_ADAPTER_T prAdapter, IN UINT_8 ucPortIdx, OUT PUINT_8 puc
 		}
 
 		if (u4PktLen == 0) {
-			/* timeout exceeding check */
-			u4Current = (UINT_32) kalGetTimeTick();
-
-			if ((u4Current > u4Time) && ((u4Current - u4Time) > RX_RESPONSE_TIMEOUT))
-				return WLAN_STATUS_FAILURE;
-			else if (u4Current < u4Time && ((u4Current + (0xFFFFFFFF - u4Time)) > RX_RESPONSE_TIMEOUT))
-				return WLAN_STATUS_FAILURE;
-
-			/* Response packet is not ready */
-			kalUdelay(50);
+			DBGLOG(RX, ERROR, "Packet length is 0!!\n");
+			return WLAN_STATUS_FAILURE;
 		} else {
 
 #if (CFG_ENABLE_READ_EXTRA_4_BYTES == 1)
@@ -2000,14 +2018,24 @@ VOID halGetMailbox(IN P_ADAPTER_T prAdapter, IN UINT_32 u4MailboxNum, OUT PUINT_
 	}
 }
 
-VOID halDeAggRxPktProc(P_ADAPTER_T prAdapter, P_SDIO_RX_COALESCING_BUF_T prRxBuf)
+/*----------------------------------------------------------------------------*/
+/*!
+* @brief process one prRxBuf. If there is not enough free SW_RFB, queue prRxBuf
+* back to rRxDeAggQue and schedule work again.
+*
+* @param prAdapter pointer to the Adapter handler, prRxBuf received buffer
+*
+* @return True if reschedule otherwise False
+*/
+/*----------------------------------------------------------------------------*/
+BOOLEAN halDeAggRxPktProc(P_ADAPTER_T prAdapter, P_SDIO_RX_COALESCING_BUF_T prRxBuf)
 {
 	P_GL_HIF_INFO_T prHifInfo;
 	P_RX_CTRL_T prRxCtrl;
 	P_SW_RFB_T prSwRfb = (P_SW_RFB_T) NULL;
 	PUINT_8 pucSrcAddr;
 	UINT_16 u2PktLength;
-	UINT_32 i, u4Offset;
+	UINT_32 i, u4Offset, delay;
 	BOOLEAN fgReschedule = FALSE;
 
 	QUE_T rTempFreeRfbList, rTempRxRfbList;
@@ -2034,6 +2062,7 @@ VOID halDeAggRxPktProc(P_ADAPTER_T prAdapter, P_SDIO_RX_COALESCING_BUF_T prRxBuf
 			QUEUE_INSERT_TAIL(prTempFreeRfbList, &prSwRfb->rQueEntry);
 		}
 		fgReschedule = FALSE;
+		u32RescheduleCnt = 0;
 	}
 	KAL_RELEASE_SPIN_LOCK(prAdapter, SPIN_LOCK_RX_FREE_QUE);
 
@@ -2042,11 +2071,34 @@ VOID halDeAggRxPktProc(P_ADAPTER_T prAdapter, P_SDIO_RX_COALESCING_BUF_T prRxBuf
 		QUEUE_INSERT_HEAD(&prHifInfo->rRxDeAggQueue, (P_QUE_ENTRY_T)prRxBuf);
 		mutex_unlock(&prHifInfo->rRxDeAggQueMutex);
 
+		/* delay to make main_thread have time to free SWRFB
+		 * 0~7    --> delay 0ms
+		 * 8~15   --> delay 1ms
+		 * 16~23  --> delay 2ms
+		 * ...
+		 * 56~63  --> delay 7ms (max delay)
+		 * 64~71  --> delay 0ms (repeat from begining)
+		 */
+		delay = (u32RescheduleCnt  >> 3) & 7;
+		if (delay) {
+			kalUsleep_range(delay * 1000, delay * 1000);
+		}
+		u32RescheduleCnt++;
+		if (1 == (u32RescheduleCnt & 0xF)) {
+			DBGLOG_RATELIMIT(RX, ERROR,
+				"Resch, FreeRFB:%d, AllocFail:%d, PktCnt:%u, ReschCnt:%u, delay:%u\n",
+				prRxCtrl->rFreeSwRfbList.u4NumElem,
+				prRxCtrl->rIndicatedRfbList.u4NumElem,
+				prRxBuf->u4PktCount,
+				u32RescheduleCnt,
+				delay);
+		}
+
 		/* Reschedule this work */
 		if ((prAdapter->prGlueInfo->ulFlag & GLUE_FLAG_HALT) == 0)
 			schedule_delayed_work(&prAdapter->prGlueInfo->rRxPktDeAggWork, 0);
 
-		return;
+		return fgReschedule;
 	}
 
 
@@ -2098,6 +2150,8 @@ VOID halDeAggRxPktProc(P_ADAPTER_T prAdapter, P_SDIO_RX_COALESCING_BUF_T prRxBuf
 	mutex_lock(&prHifInfo->rRxFreeBufQueMutex);
 	QUEUE_INSERT_TAIL(&prHifInfo->rRxFreeBufQueue, (P_QUE_ENTRY_T)prRxBuf);
 	mutex_unlock(&prHifInfo->rRxFreeBufQueMutex);
+
+	return fgReschedule;
 }
 
 VOID halDeAggRxPktWorker(struct work_struct *work)
@@ -2107,6 +2161,7 @@ VOID halDeAggRxPktWorker(struct work_struct *work)
 	P_ADAPTER_T prAdapter;
 	P_SDIO_RX_COALESCING_BUF_T prRxBuf;
 	P_RX_CTRL_T prRxCtrl;
+	BOOLEAN bRescheduled = FALSE;
 
 	if (g_u4HaltFlag)
 		return;
@@ -2126,7 +2181,11 @@ VOID halDeAggRxPktWorker(struct work_struct *work)
 	mutex_unlock(&prHifInfo->rRxDeAggQueMutex);
 
 	while (prRxBuf) {
-		halDeAggRxPktProc(prAdapter, prRxBuf);
+		bRescheduled = halDeAggRxPktProc(prAdapter, prRxBuf);
+
+		if (bRescheduled) {
+			return;
+		}
 
 		if (prGlueInfo->ulFlag & GLUE_FLAG_HALT)
 			return;

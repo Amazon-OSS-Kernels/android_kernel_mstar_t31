@@ -1187,7 +1187,7 @@ P_BSS_DESC_T scanAddToBssDesc(IN P_ADAPTER_T prAdapter, IN P_SW_RFB_T prSwRfb)
 
 	P_WLAN_BEACON_FRAME_T prWlanBeaconFrame = (P_WLAN_BEACON_FRAME_T) NULL;
 	P_IE_SSID_T prIeSsid = (P_IE_SSID_T) NULL;
-	P_IE_SUPPORTED_RATE_T prIeSupportedRate = (P_IE_SUPPORTED_RATE_T) NULL;
+	P_IE_SUPPORTED_RATE_IOT_T prIeSupportedRate = (P_IE_SUPPORTED_RATE_IOT_T) NULL;
 	P_IE_EXT_SUPPORTED_RATE_T prIeExtSupportedRate = (P_IE_EXT_SUPPORTED_RATE_T) NULL;
 	UINT_8 ucHwChannelNum = 0;
 	UINT_8 ucIeDsChannelNum = 0;
@@ -1205,6 +1205,12 @@ P_BSS_DESC_T scanAddToBssDesc(IN P_ADAPTER_T prAdapter, IN P_SW_RFB_T prSwRfb)
 	ASSERT(prSwRfb);
 
 	prWlanBeaconFrame = (P_WLAN_BEACON_FRAME_T) prSwRfb->pvHeader;
+
+	if (prSwRfb->u2PacketLen < sizeof(WLAN_BEACON_FRAME_T) ||
+		(PUINT_8)prWlanBeaconFrame < prSwRfb->pucRecvBuff ||
+		(PUINT_8)prWlanBeaconFrame + sizeof(WLAN_BEACON_FRAME_T)
+		>= prSwRfb->pucRecvBuff + prSwRfb->prRxStatus->u2RxByteCount)
+		return NULL;
 
 	WLAN_GET_FIELD_16(&prWlanBeaconFrame->u2CapInfo, &u2CapInfo);
 	WLAN_GET_FIELD_64(&prWlanBeaconFrame->au4Timestamp[0], &u8Timestamp);
@@ -1265,6 +1271,14 @@ P_BSS_DESC_T scanAddToBssDesc(IN P_ADAPTER_T prAdapter, IN P_SW_RFB_T prSwRfb)
 					COPY_SSID(rSsid.aucSsid,
 						  rSsid.u4SsidLen, SSID_IE(pucIE)->aucSSID, SSID_IE(pucIE)->ucLength);
 				}
+		} else {
+				DBGLOG(SCN, WARN, "Drop AP "MACSTR
+					"due to SSID too long(%u), %s\n",
+					MAC2STR(prWlanBeaconFrame->aucBSSID),
+					IE_LEN(pucIE),
+					SSID2STR(SSID_IE(pucIE)->aucSSID,
+					SSID_IE(pucIE)->ucLength));
+				return NULL;
 			}
 			fgEscape = TRUE;
 			break;
@@ -1491,7 +1505,7 @@ P_BSS_DESC_T scanAddToBssDesc(IN P_ADAPTER_T prAdapter, IN P_SW_RFB_T prSwRfb)
 			 */
 			/* TP-LINK will set extra and incorrect ie with ELEM_ID_SUP_RATES */
 			if ((!prIeSupportedRate) && (IE_LEN(pucIE) <= RATE_NUM_SW))
-				prIeSupportedRate = SUP_RATES_IE(pucIE);
+				prIeSupportedRate = SUP_RATES_IOT_IE(pucIE);
 			break;
 
 		case ELEM_ID_DS_PARAM_SET:
@@ -1500,6 +1514,11 @@ P_BSS_DESC_T scanAddToBssDesc(IN P_ADAPTER_T prAdapter, IN P_SW_RFB_T prSwRfb)
 			break;
 
 		case ELEM_ID_TIM:
+			if (IE_LEN(pucIE) < ELEM_MIN_LEN_TIM) {
+				DBGLOG(SCN, WARN, "TIM IE_LEN err(%u)!\n",
+						IE_LEN(pucIE));
+				break;
+			}
 			if (IE_LEN(pucIE) <= ELEM_MAX_LEN_TIM)
 				prBssDesc->ucDTIMPeriod = TIM_IE(pucIE)->ucDTIMPeriod;
 			break;
@@ -1603,7 +1622,15 @@ P_BSS_DESC_T scanAddToBssDesc(IN P_ADAPTER_T prAdapter, IN P_SW_RFB_T prSwRfb)
 #endif /* CFG_ENABLE_WIFI_DIRECT */
 			}
 			break;
-
+#if CFG_SUPPORT_802_11K
+		case ELEM_ID_RRM_ENABLED_CAP:
+			/* RRM Capability IE is always in length 5 bytes */
+			kalMemZero(prBssDesc->aucRrmCap,
+				   sizeof(prBssDesc->aucRrmCap));
+			kalMemCopy(prBssDesc->aucRrmCap, pucIE + 2,
+				   sizeof(prBssDesc->aucRrmCap));
+			break;
+#endif
 			/* no default */
 		}
 	}
@@ -1795,8 +1822,10 @@ WLAN_STATUS scanAddScanResult(IN P_ADAPTER_T prAdapter, IN P_BSS_DESC_T prBssDes
 
 	prWlanBeaconFrame = (P_WLAN_BEACON_FRAME_T) prSwRfb->pvHeader;
 	COPY_MAC_ADDR(rMacAddr, prWlanBeaconFrame->aucBSSID);
+	memset(&rSsid, 0, sizeof(PARAM_SSID_T));
 	COPY_SSID(rSsid.aucSsid, rSsid.u4SsidLen, prBssDesc->aucSSID, prBssDesc->ucSSIDLen);
 
+	memset(&rConfiguration, 0, sizeof(PARAM_802_11_CONFIG_T));
 	rConfiguration.u4Length = sizeof(PARAM_802_11_CONFIG_T);
 	rConfiguration.u4BeaconPeriod = (UINT_32) prWlanBeaconFrame->u2BeaconInterval;
 	rConfiguration.u4ATIMWindow = prBssDesc->u2ATIMWindow;
@@ -1895,9 +1924,14 @@ WLAN_STATUS scanProcessBeaconAndProbeResp(IN P_ADAPTER_T prAdapter, IN P_SW_RFB_
 
 	prScanInfo = &(prAdapter->rWifiVar.rScanInfo);
 
-	/* 4 <0> Ignore invalid Beacon Frame */
-	if ((prSwRfb->u2PacketLen - prSwRfb->u2HeaderLen) <
-	    (TIMESTAMP_FIELD_LEN + BEACON_INTERVAL_FIELD_LEN + CAP_INFO_FIELD_LEN)) {
+	/* 4 <0> Ignore invalid Beacon or Probe Response Frame */
+	if (prSwRfb->u2PacketLen < prSwRfb->u2HeaderLen ||
+		(prSwRfb->u2PacketLen - prSwRfb->u2HeaderLen) <
+		(TIMESTAMP_FIELD_LEN + BEACON_INTERVAL_FIELD_LEN
+		+ CAP_INFO_FIELD_LEN) ||
+		prSwRfb->u2HeaderLen != sizeof(WLAN_MAC_HEADER_T)) {
+		DBGLOG(SCN, ERROR,
+			"Ignore invalid Beacon or Probe Response\n");
 #ifndef _lint
 		ASSERT(0);
 #endif /* _lint */
@@ -2784,3 +2818,23 @@ VOID scanReportScanResultToAgps(P_ADAPTER_T prAdapter)
 	kalMemFree(prAgpsApList, VIR_MEM_TYPE, sizeof(AGPS_AP_LIST_T));
 }
 #endif /* CFG_SUPPORT_AGPS_ASSIST */
+
+const char *SSID2STR(const uint8_t *ssid, uint8_t ssid_len)
+{
+	static char ssid_txt[ELEM_MAX_LEN_SSID + 1];
+	uint8_t ucMinLen;
+
+	if (ssid_len <= ELEM_MAX_LEN_SSID)
+		ucMinLen = ssid_len;
+	else
+		ucMinLen = ELEM_MAX_LEN_SSID;
+
+	if (ssid == NULL) {
+		ssid_txt[0] = '\0';
+		return ssid_txt;
+	}
+
+	kalMemCopy(ssid_txt, ssid, ucMinLen);
+	ssid_txt[ucMinLen] = '\0';
+	return ssid_txt;
+}
