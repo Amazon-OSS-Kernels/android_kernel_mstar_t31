@@ -70,8 +70,8 @@
 #endif
 
 /* Debuging Message Switch */
-#define USB_LIB_DEBUG	1 
+//#define USB_LIB_DEBUG	1 
 //#define USB_LIB_BULK_DEBUG	1 
-#define USB_GLUE_DEBUG	1
+//#define USB_GLUE_DEBUG	1
 
 #endif /* __COMMON_H__ */
