@@ -2,6 +2,7 @@
 
 - [Amazon Fire TV Smart TV   Hisense U6 Series](https://github.com/Amazon-OSS-Kernels/android_kernel_mstar_t31/tree/hisense_u6_series/hisense_qled_firetvedition_4k_uhd-7.6.0.2-20220922)
 - [Amazon Fire TV Smart TV   JVC 4K UHD Smart TV](https://github.com/Amazon-OSS-Kernels/android_kernel_mstar_t31/tree/jvc_4k_uhd_smart_tv/jvc_uhd_firetv_2021-7.6.2.4-20230320)
+- [Amazon Fire TV Smart TV   JVC Smart TV 4K](https://github.com/Amazon-OSS-Kernels/android_kernel_mstar_t31/tree/jvc_smart_tv_4k/jvc_uhd_firetv_2021-7.7.1.2-20260430)
 - [Amazon Fire TV Smart TV   JVC Smart TV 4K HDR10+](https://github.com/Amazon-OSS-Kernels/android_kernel_mstar_t31/tree/jvc_smart_tv_4k_hdr10/jvc_uhd_firetv_2021-7.6.0.3-20230519)
 - [Amazon Fire TV Smart TV   Nokia Smart TV](https://github.com/Amazon-OSS-Kernels/android_kernel_mstar_t31/tree/nokia_smart_tv/nokia_uhd_firetv_2022-7.6.0.0-20230405)
 - [Amazon Fire TV Smart TV   OK 4K UHD](https://github.com/Amazon-OSS-Kernels/android_kernel_mstar_t31/tree/ok_4k_uhd/ok_uhd_firetv_2021-7.2.8.4-20220613)
