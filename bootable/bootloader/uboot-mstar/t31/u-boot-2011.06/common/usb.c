@@ -137,18 +137,18 @@ int usb_preinit(int port)
     //running=0;
     dev_index=0;
     asynch_allowed=1;
-    printf("Preinit USB port[%d]:\n", port);
+    USB_PRINTF("Preinit USB port[%d]:\n", port);
     usb_hub_reset();
     /* init low_level USB */
     //retry:
     result = usb_lowlevel_preinit();
     /* if lowlevel init is OK, scan the bus for devices i.e. search HUBs and configure them */
     if(result==0) {
-        printf("scanning bus for devices... ");
+        USB_PRINTF("scanning bus for devices... ");
         //running=1;
         result=usb_scan_devices();
         if(result) {
-            printf("Error, bad or unsupported device...\n");
+            USB_PRINTF("Error, bad or unsupported device...\n");
             usb_started = 0;
             return -1;
         }
@@ -200,7 +200,7 @@ int _usb_init(int port)
     //running=0;
     dev_index=0;
     asynch_allowed=1;
-    printf("Check USB port[%d]:\n", port);
+    USB_PRINTF("Check USB port[%d]:\n", port);
     usb_hub_reset();
     /* init low_level USB */
     retry:
@@ -209,7 +209,7 @@ int _usb_init(int port)
 #endif
     /* if lowlevel init is OK, scan the bus for devices i.e. search HUBs and configure them */
     if(result==0) {
-        printf("scanning bus for devices... ");
+        USB_PRINTF("scanning bus for devices... ");
         //running=1;
         result=usb_scan_devices();
         if(result) {
@@ -259,7 +259,7 @@ int usb_init(int port)
 
 int usb_init_exhub_port(int port, int ext_hub_port)
 {
-    printf("[USB] usb_init_exhub_port++ %d\n", ext_hub_port);
+    USB_PRINTF("[USB] usb_init_exhub_port++ %d\n", ext_hub_port);
     if (ext_hub_port >= 0 && ext_hub_port < 16)
     {
         target_ext_hub_port = ext_hub_port;
@@ -268,7 +268,7 @@ int usb_init_exhub_port(int port, int ext_hub_port)
         return 0;
 
     target_ext_hub_port = ext_hub_port;
-    printf("[USB] target exthub port: %d\n", target_ext_hub_port);
+    USB_PRINTF("[USB] target exthub port: %d\n", target_ext_hub_port);
 
     return _usb_init(port);
 }
@@ -291,14 +291,14 @@ int usb_post_init(int port)
     //running=0;
     dev_index=0;
     asynch_allowed=1;
-    printf("Check USB port[%d]:\n", port);
+    USB_PRINTF("Check USB port[%d]:\n", port);
     //usb_hub_reset();
     /* init low_level USB */
     //retry:
     result = usb_lowlevel_postinit();
     /* if lowlevel init is OK, scan the bus for devices i.e. search HUBs and configure them */
     if(result==0) {
-        printf("scanning bus for devices... ");
+        USB_PRINTF("scanning bus for devices... ");
         //running=1;
         result=usb_scan_devices();
         if(result) {
@@ -973,7 +973,7 @@ int usb_get_dev_num(void)
 struct usb_device *usb_alloc_new_device(void)
 {
 	int i;
-	/*USB_PRINTF*/printf("New Device %d\n", dev_index);
+	USB_PRINTF("New Device %d\n", dev_index);
 	if (dev_index == USB_MAX_DEVICE) {
 		printf("ERROR, too many USB Devices, max=%d\n", USB_MAX_DEVICE);
 		return NULL;
@@ -1136,7 +1136,7 @@ int usb_new_device(struct usb_device *dev)
 	usb_parse_config(dev, &tmpbuf[0], 0);
 
     /* do not accept device if ext hub target is set: only suport interface 0*/
-    printf("\n[USB] interface[0] conf:%x value %x: \n", dev->config.desc.bConfigurationValue, dev->config.if_desc[0].desc.bInterfaceClass);
+    USB_PRINTF("\n[USB] interface[0] conf:%x value %x: \n", dev->config.desc.bConfigurationValue, dev->config.if_desc[0].desc.bInterfaceClass);
     if(dev->parent == NULL && target_ext_hub_port > 0
         && dev->config.if_desc[0].desc.bInterfaceClass == 8)
     {
@@ -1217,7 +1217,7 @@ int usb_scan_devices(void)
 		if(err)
 			return -1;
 	}
-	printf("%d USB Device(s) found\n", dev_index);
+	USB_PRINTF("%d USB Device(s) found\n", dev_index);
 
 	//printf("[USB] idVendor = %x, idProduct = %x\n", dev->descriptor.idVendor, dev->descriptor.idProduct);
         if (((dev->descriptor.idVendor == 0x0411) && (dev->descriptor.idProduct==0x01e7))
