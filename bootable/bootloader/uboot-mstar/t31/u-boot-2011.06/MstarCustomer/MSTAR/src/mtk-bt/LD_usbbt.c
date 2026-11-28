@@ -62,13 +62,21 @@
 #include <mtk-bt/LD_usbbt.h>
 #include <mtk-bt/LD_btmtk_usb.h>
 
+#if defined(CONFIG_MTK_BD_MT164B_10AT_M7632_SHELLY)
+usb_vid_pid array_mtk_vid_pid[] = {
+    {0x0E8D, 0x7663, "MTK7663"},   // 7663
+    {0x0E8D, 0x7668, "MTK7668"},    // 7668
+    {0x0E8D, 0x76A0, "MTK7662T"},   // 7662T
+    {0x0E8D, 0x76A1, "MTK7632T"},   // 7632T
+};
+#else
 usb_vid_pid array_mtk_vid_pid[] = {
     {0x0E8D, 0x7668, "MTK7668"},    // 7668
     {0x0E8D, 0x76A0, "MTK7662T"},   // 7662T
     {0x0E8D, 0x76A1, "MTK7632T"},   // 7632T
     {0x0E8D, 0x7663, "MTK7663"},   // 7663
 };
-
+#endif
 int max_mtk_wifi_id = (sizeof(array_mtk_vid_pid) / sizeof(array_mtk_vid_pid[0]));
 usb_vid_pid *pmtk_wifi = &array_mtk_vid_pid[0];
 
