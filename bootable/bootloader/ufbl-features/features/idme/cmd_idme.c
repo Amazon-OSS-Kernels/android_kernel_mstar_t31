@@ -1,6 +1,6 @@
 /*
-  * Copyright (C) 2011-2022 Amazon.com Inc. or its affiliates.  All Rights Reserved.
-*/
+ * Copyright (C) 2011-2024 Amazon.com Inc. or its affiliates.  All Rights Reserved.
+ */
 #if defined(SUPPORT_UBOOT) || defined(SUPPORT_BOLT)
 
 #ifdef SUPPORT_UBOOT
@@ -33,6 +33,19 @@
 #endif /* defined(SUPPORT_UBOOT) || defined(SUPPORT_BOLT) */
 
 #include "idme.h"
+
+#if defined(UFBL_FEATURE_UNLOCK)
+#include <amzn_unlock.h>
+#endif
+#if defined(UFBL_FEATURE_SECURE_BOOT)
+#include <amzn_secure_boot.h>
+#endif
+#if defined(UFBL_FEATURE_TEMP_UNLOCK)
+#include <amzn_temp_unlock.h>
+#endif
+#if defined(UFBL_FEATURE_ONETIME_UNLOCK)
+#include <amzn_onetime_unlock.h>
+#endif
 
 #if !defined(UFBL_TESTS) && \
 	!defined(UFBL_PLATFORM_IMX) && \
@@ -249,12 +262,36 @@ int idme_update_var_ex(const char *name, const char *value, unsigned int length)
 		return -1;
 	}
 }
+
+/**
+* Check if our device is in a 'locked' state. This is a wrapper around
+* platform-specific code, since each platform may store the 'locked' state in a
+* different way.
+*
+* @return 0 if unlocked, 1 if locked.
+*/
+static inline int amzn_target_is_locked_production_device(void) {
+#if defined(UFBL_FEATURE_SECURE_BOOT) && defined(UFBL_FEATURE_UNLOCK)
+	return (AMZN_PRODUCTION_DEVICE == amzn_target_device_type()
+			&& (!amzn_target_is_unlocked())
+#if defined(UFBL_FEATURE_TEMP_UNLOCK)
+			&& (!amzn_target_is_temp_unlocked())
+#endif
+#if defined(UFBL_FEATURE_ONETIME_UNLOCK)
+			&& (!amzn_target_is_onetime_unlocked())
+#endif
+			);
+#else
+	return 0;
+#endif
+}
 /**
 * @brief increments the bootcount
 *
 *Reads the IDME data bootcount from the stored IDME data, increments it by 1 and
 *stores it back. Prints the value of increased value of bootcount in debugging logs
 *This function is not idempotent. Must be called from bootloader only once.
+*Note: This function does nothing in production mode.
 */
 void idme_boot_info(void)
 {
@@ -265,7 +302,10 @@ void idme_boot_info(void)
 	unsigned int value = 0;
 
 	memset(boot_count_str, 0, sizeof(boot_count_str));
-
+	if (amzn_target_is_locked_production_device()) {
+		dprintf(CRITICAL, "not update idme in prod device \n");
+		return ;
+	}
 	/* get the bootcount */
 	if (idme_get_var) {
 		if((idme_get_var("bootcount",
@@ -685,6 +725,8 @@ int idme_initialize(void)
 		memcpy(pidme_data->magic, IDME_MAGIC_NUMBER, strlen(IDME_MAGIC_NUMBER));
 		memcpy(pidme_data->version, IDME_DEFAULT_VERSION, strlen(IDME_DEFAULT_VERSION));
 	}
+
+	pidme_data->version[IDME_VERSION_LEN - 1] = '\0';
 
 	for ( ; i < sizeof(idme_ver_table)/sizeof(struct idme_ver_t); i++ ) {
 		if (strncmp(pidme_data->version, idme_ver_table[i].version, strlen(idme_ver_table[i].version)) == 0) {
