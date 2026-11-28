@@ -4685,9 +4685,6 @@ kalRemainOnChannelExpired(IN P_GLUE_INFO_T prGlueInfo,
 	struct ieee80211_channel *prChannel = NULL;
 	enum nl80211_channel_type rChannelType;
 
-	ucChannelNum =
-	    wlanGetChannelNumberByNetwork(prGlueInfo->prAdapter, prGlueInfo->prAdapter->prAisBssInfo->ucBssIndex);
-
 	if (prGlueInfo->fgIsRegistered == TRUE) {
 		if (ucChannelNum <= 14) {
 			prChannel =
@@ -5136,6 +5133,11 @@ VOID kalSetNetAddressFromInterface(IN P_GLUE_INFO_T prGlueInfo, IN struct net_de
 
 	prNetDevPrivate = (P_NETDEV_PRIVATE_GLUE_INFO) netdev_priv(prDev);
 
+	if (prGlueInfo == NULL || prGlueInfo->prAdapter == NULL) {
+		DBGLOG(REQ, WARN, "prGlueInfo or prAdapter is NULL\n");
+		return;
+	}
+
 	if (prNetDevPrivate->prGlueInfo != prGlueInfo)
 		DBGLOG(REQ, WARN, "%s: unexpected prGlueInfo(0x%p)!\n", __func__, prNetDevPrivate->prGlueInfo);
 
@@ -5504,25 +5506,7 @@ nla_put_failure:
 
 UINT_64 kalGetBootTime(void)
 {
-#if KERNEL_VERSION(4, 20, 0) <= LINUX_VERSION_CODE
-	struct timespec64 ts;
-#else
-	struct timespec ts;
-#endif
-	UINT_64 bootTime = 0;
-
-#if KERNEL_VERSION(4, 20, 0) <= LINUX_VERSION_CODE
-	ktime_get_boottime_ts64(&ts);
-#elif KERNEL_VERSION(2, 6, 39) <= LINUX_VERSION_CODE
-	get_monotonic_boottime(&ts);
-#else
-	ts = ktime_to_timespec(ktime_get());
-#endif
-
-	bootTime = ts.tv_sec;
-	bootTime *= USEC_PER_SEC;
-	bootTime += ts.tv_nsec / NSEC_PER_USEC;
-	return bootTime;
+	return kal_div_u64(KAL_GET_SYS_BOOTTIME(), NSEC_PER_USEC);
 }
 
 #if CFG_ASSERT_DUMP

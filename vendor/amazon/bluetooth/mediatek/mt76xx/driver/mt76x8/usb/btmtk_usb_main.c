@@ -3871,7 +3871,6 @@ static int btmtk_usb_load_rom_patch_7668(void)
 		BTUSB_WARN("%s: send wmt reset cmd... Fail", __func__);
 		goto patch_end;
 	}
-	g_data->is_mt7668_dongle_state = BTMTK_USB_7668_DONGLE_STATE_POWER_OFF;
 
 sysram3:
 	if (load_sysram3) {
@@ -3881,6 +3880,7 @@ sysram3:
 				PATCH_INFO_SIZE + PATCH_LEN_ILM + PATCH_INFO_SIZE);
 		BTUSB_INFO("%s: loading sysram3 rom patch... Done", __func__);
 	}
+	g_data->is_mt7668_dongle_state = BTMTK_USB_7668_DONGLE_STATE_POWER_OFF;
 
 patch_end:
 	BTUSB_INFO("%s: end", __func__);
@@ -4839,11 +4839,24 @@ static void btmtk_usb_bulk_in_complete(struct urb *urb)
 		} else {
 			length = urb->actual_length + 1;
 
+			if (leftACLSize == 0 && (urb->actual_length < HCI_ACL_HEADER_LEN - 1)) {
+				BTUSB_INFO_RAW(urb->transfer_buffer, urb->actual_length, "btmtk_usb Discard ACL:");
+				goto bulk_intr_resub;
+			}
+
 			actual_length =
 				1 * (event_buf[2] & 0x0f) +
 				16 * ((event_buf[2] & 0xf0) >> 4)
 				+ 256 * ((event_buf[3] & 0x0f)) +
 				4096 * ((event_buf[3] & 0xf0) >> 4);
+
+			//Core Spec ACL Data header size(not include type): 4 Byte
+			/* maximum receieved data size of one packet is 1025 (4byte header + 1021 byte data) */
+			if (leftACLSize == 0 && (actual_length < (1025 - HCI_ACL_HEADER_LEN + 1)) &&
+				(actual_length + HCI_ACL_HEADER_LEN - 1) != urb->actual_length) {
+				BTUSB_INFO_RAW(urb->transfer_buffer, urb->actual_length, "btmtk_usb Discard ACL:");
+				goto bulk_intr_resub;
+			}
 
 			btmtk_usb_lock_unsleepable_lock(&(g_data->metabuffer->spin_lock));
 
