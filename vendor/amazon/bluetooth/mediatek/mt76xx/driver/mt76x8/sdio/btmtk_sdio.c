@@ -4188,23 +4188,6 @@ static int btmtk_sdio_probe(struct sdio_func *func,
 				sizeof(WOBLE_SETTING_FILE_NAME));
 	}
 
-	pr_debug("%s func device %X\n", __func__, card->func->device);
-	pr_debug("%s Call btmtk_sdio_register_dev\n", __func__);
-	if (btmtk_sdio_register_dev(card) < 0) {
-		pr_err("Failed to register BT device!\n");
-		return -ENODEV;
-	}
-
-	pr_debug("%s btmtk_sdio_register_dev success\n", __func__);
-
-	/* Disable the interrupts on the card */
-	btmtk_sdio_enable_host_int(card);
-	pr_debug("call btmtk_sdio_enable_host_int done\n");
-	if (btmtk_sdio_download_fw(card)) {
-		pr_err("Downloading firmware failed!\n");
-		fw_download_fail = 1;
-	}
-
 	/* Move from btmtk_fops_open() */
 	spin_lock_init(&(metabuffer.spin_lock.lock));
 	spin_lock_init(&(fwlog_metabuffer.spin_lock.lock));
@@ -4219,6 +4202,24 @@ static int btmtk_sdio_probe(struct sdio_func *func,
 	pr_debug("btmtk_add_card success\n");
 	card->priv = priv;
 	pr_debug("assign priv done\n");
+
+	pr_debug("%s func device %X\n", __func__, card->func->device);
+	pr_debug("%s Call btmtk_sdio_register_dev\n", __func__);
+	if (btmtk_sdio_register_dev(card) < 0) {
+		pr_err("Failed to register BT device!\n");
+		return -ENODEV;
+	}
+
+	pr_debug("%s btmtk_sdio_register_dev success\n", __func__);
+
+	/* Enable the interrupts on the card */
+	btmtk_sdio_enable_host_int(card);
+	pr_debug("call btmtk_sdio_enable_host_int done\n");
+	if (btmtk_sdio_download_fw(card)) {
+		pr_err("Downloading firmware failed!\n");
+		fw_download_fail = 1;
+	}
+
 	/* Initialize the interface specific function pointers */
 	priv->hw_host_to_card = btmtk_sdio_host_to_card;
 	priv->hw_process_int_status = btmtk_sdio_process_int_status;
@@ -5136,7 +5137,6 @@ ssize_t btmtk_fops_write(struct file *filp, const char __user *buf,
 	memcpy(&skb->data[0], pkt_data, copy_size-1);
 
 	skb->len = copy_size-1;
-	skb_queue_tail(&g_priv->adapter->tx_queue, skb);
 
 	if (bt_cb(skb)->pkt_type == HCI_COMMAND_PKT) {
 		u8 fw_assert_cmd[] = { 0x6F, 0xFC, 0x05, 0x01, 0x02, 0x01, 0x00, 0x08 };
@@ -5156,6 +5156,7 @@ ssize_t btmtk_fops_write(struct file *filp, const char __user *buf,
 			pr_info("%s: got command: 0x01 10 00 (READ_LOCAL_VERSION)\n", __func__);
 	}
 
+	skb_queue_tail(&g_priv->adapter->tx_queue, skb);
 	wake_up_interruptible(&g_priv->main_thread.wait_q);
 
 	retval = copy_size;
